@@ -141,7 +141,7 @@ def test_process_resolved_bundles_replaces_with_built_chain():
     mock_replace.assert_called_once_with(built_chain)
 
 
-@patch("vulmatch.worker.tasks.Stix2Arango")
+@patch("vulmatch.worker.tasks.VulmatchStix2Arango")
 def test_upload_file_updates_process(mock_stix2arango, job):
     job.parameters = {
         "process": {
