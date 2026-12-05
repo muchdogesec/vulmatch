@@ -26,6 +26,7 @@ from django.conf import settings
 
 from vulmatch.worker.utils import add_vulmatch_extras
 from .celery import app
+from stix2arango.services.arangodb_service import ArangoDBService
 from stix2arango.stix2arango import Stix2Arango
 from arango_cve_processor.managers import RELATION_MANAGERS as CVE_RELATION_MANAGERS
 from dogesec_commons.objects import kb_sync
@@ -221,6 +222,20 @@ def download_file(self, urlpath, tempdir, job_id=None, file_date: date = None):
     return filename
 
 
+class VulmatchArangoDBService(ArangoDBService):
+    def update_is_latest_several_chunked(
+        self, object_ids, collection_name, edge_collection=None, chunk_size=500
+    ):
+        # Each ID can match many historical versions in Vulmatch.
+        return super().update_is_latest_several_chunked(
+            object_ids, collection_name, edge_collection, chunk_size=chunk_size
+        )
+
+
+class VulmatchStix2Arango(Stix2Arango):
+    arango_service_class = VulmatchArangoDBService
+
+
 @app.task(base=CustomTask)
 def upload_file(filename, collection_name, stix2arango_note=None, job_id=None, params=dict(), bundle=None):
     if not filename:
@@ -229,7 +244,7 @@ def upload_file(filename, collection_name, stix2arango_note=None, job_id=None, p
         stix2arango_note = f"vulmatch-job--{job_id}"
 
     logging.info('uploading %s with note: %s', filename, stix2arango_note)
-    s2a = Stix2Arango(
+    s2a = VulmatchStix2Arango(
         file=str(filename),
         database=settings.ARANGODB_DATABASE,
         collection=collection_name,
