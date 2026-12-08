@@ -26,3 +26,11 @@ set all three flags explicitly to `true`:
 Verify the request saved by the tracker before treating a replay as
 equivalent to the cron run. A direct import verifies the CVE stage only.
 Use the tracker to verify the downstream enrichment stages separately.
+
+## dogesec brand kit
+
+Before changing dogesec or dogesec product visuals, interfaces, marketing copy,
+or branded documentation, read the [brand kit agent entry point](https://muchdogesec.github.io/media_kit/llms.txt).
+Use the matching product's name, logos, colour tokens and positioning. The kit's
+[GitHub source](https://github.com/muchdogesec/media_kit) contains the same
+guidance and assets for pinned use.
