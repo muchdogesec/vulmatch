@@ -36,8 +36,6 @@ git clone https://github.com/muchdogesec/vulmatch
 
 **IMPORTANT**: ArangoDB and Postgres must be running. These are not deployed in the compose file.
 
-If you are not sure what you are doing here, [follow the basic setup steps here](https://community.dogesec.com/t/best-way-to-create-databases-for-obstracts/153/2).
-
 ### Configuration options
 
 Vulmatch has various settings that are defined in an `.env` file.
@@ -71,10 +69,6 @@ You can access the Swagger UI for the API in a browser at: http://127.0.0.1:8005
 ## Quickstart
 
 To get up and running quickly head to `/utilities/README.md` for some scripts that will automate the backfill of data.
-
-## Support
-
-[Minimal support provided via the DOGESEC community](https://community.dogesec.com/).
 
 ## License
 
