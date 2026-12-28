@@ -1,7 +1,36 @@
 import time
+from functools import cache
+from unittest.mock import patch
+
+from arango_cve_processor.managers.cve_kev import CISAKevManager
+from arango_cve_processor.tools import utils as processor_utils
 import pytest
 from acvep.models import EPSSScore
 from datetime import date
+
+
+@pytest.fixture(scope="module", autouse=True)
+def default_object_snapshot():
+    # Every enrichment job imports the same identity and markings. Fetch each
+    # URL once for this run, keeping the real download and parsing checks.
+    with patch.object(processor_utils, "load_file_from_url", cache(processor_utils.load_file_from_url)):
+        yield
+
+
+@pytest.fixture
+def historical_kev_catalogue(monkeypatch):
+    # The statistics fixtures cover reports added through 2025. Both feeds
+    # continue to add reports for the 2024 CVEs imported in this module.
+    get_matches = CISAKevManager.get_cve_for_kevs
+
+    def historical_matches(manager, kev_map):
+        return [
+            match for match in get_matches(manager, kev_map)
+            if manager.get_dates(match)[0][:10] <= "2025-12-31"
+        ]
+
+    # VulnCheck inherits this method and supplies its own date format.
+    monkeypatch.setattr(CISAKevManager, "get_cve_for_kevs", historical_matches)
 
 
 @pytest.mark.parametrize(
@@ -39,7 +68,7 @@ from datetime import date
         ),
     ],
 )
-def test_task(db, client, path, payload):
+def test_task(db, client, path, payload, historical_kev_catalogue):
     new_task_resp = client.post(
         f"/api/v1/{path}/", data=payload, content_type="application/json"
     )
