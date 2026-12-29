@@ -32,6 +32,7 @@ from arango_cve_processor.managers import RELATION_MANAGERS as CVE_RELATION_MANA
 from dogesec_commons.objects import kb_sync
 from arango_cve_processor.__main__ import run_all as run_task_with_acp
 import acvep
+from acvep.managers.cpe_match import current_grouping_keys
 import logging
 
 if typing.TYPE_CHECKING:
@@ -223,6 +224,25 @@ def download_file(self, urlpath, tempdir, job_id=None, file_date: date = None):
 
 
 class VulmatchArangoDBService(ArangoDBService):
+    def insert_relationships_chunked(
+        self, relationships, id_to_key_map, collection_name, chunk_size=5000
+    ):
+        # A replay can contain an older version of a shared grouping. The
+        # bundle's key map reflects the upload, not the version selected by
+        # stix2arango. Resolve current targets in the same edge transaction.
+        if collection_name == "nvd_cve_edge_collection":
+            groups = {
+                rel["target_ref"]
+                for rel in relationships
+                if rel["relationship_type"] in ("x-cpes-vulnerable", "x-cpes-not-vulnerable")
+            }
+            if groups:
+                current = current_grouping_keys(self, groups, "nvd_cve_vertex_collection")
+                id_to_key_map = {**id_to_key_map, **current}
+        return super().insert_relationships_chunked(
+            relationships, id_to_key_map, collection_name, chunk_size=chunk_size
+        )
+
     def update_is_latest_several_chunked(
         self, object_ids, collection_name, edge_collection=None, chunk_size=500
     ):
