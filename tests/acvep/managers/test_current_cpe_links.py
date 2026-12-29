@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from arango_cve_processor.tools.cpe import generate_grouping_id
 from django.conf import settings
+from rest_framework.exceptions import NotFound
 
 from acvep.managers.cpe_match import VulmatchCpeMatchUpdateManager
 from vulmatch.server.arango_helpers import VulmatchDBHelper
@@ -146,9 +147,18 @@ def test_current_membership_resolves_links_to_old_group_versions(graph, vulnerab
     def bundle_ids(response):
         return {doc["id"] for doc in response.data["objects"]}
 
+    # Group retrieval and bundle views use separate indexes. Each can
+    # refresh later than the reverse-lookup indexes.
     for _ in range(50):
-        if source in bundle_ids(helper.get_cpe_bundle(new)):
-            break
+        try:
+            if len(helper.retrieve_grouping(mid, get_all=True)) == 2 and {
+                source,
+                new,
+                group,
+            } <= bundle_ids(helper.get_cpe_bundle(new)):
+                break
+        except NotFound:
+            pass
         time.sleep(0.1)
     assert {source, new, group} <= bundle_ids(helper.get_cpe_bundle(new))
     assert source not in bundle_ids(helper.get_cpe_bundle(old))
