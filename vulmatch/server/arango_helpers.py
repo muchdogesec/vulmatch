@@ -507,8 +507,20 @@ RETURN KEEP(doc, KEYS(doc, @hide_sys))
         if t := self.query_as_array("types"):
             types = types.intersection(t)
         pre_query = self.execute_query(
-            "FOR d IN nvd_cve_edge_collection FILTER d._to == @grouping_id RETURN [d._id, d._from]",
-            bind_vars=dict(grouping_id=grouping["_id"]),
+            """
+            FOR version IN nvd_cve_vertex_collection OPTIONS {indexHint: "s2a_search", forceIndexHint: true}
+            FILTER version.id == @group_id
+            FILTER !@historical OR version._id == @selected_key
+            FOR d IN nvd_cve_edge_collection
+            FILTER d._to == version._id
+            FILTER @historical OR d._is_latest == TRUE
+            RETURN [d._id, d._from]
+            """,
+            bind_vars=dict(
+                group_id=grouping["id"],
+                selected_key=grouping["_id"],
+                historical=bool(self.query.get("version")),
+            ),
             paginate=False,
         )
         bundle_refs = [*CVE_BUNDLE_DEFAULT_OBJECTS, *grouping["object_refs"]]
@@ -671,6 +683,7 @@ RETURN KEEP(doc, KEYS(doc, true))
         query = """
                 FOR d IN nvd_cve_edge_collection OPTIONS {indexHint: "cve_edge_inv", forceIndexHint: true}
                 FILTER (d.relationship_type == 'x-cpes-vulnerable' AND d._to IN @vulnerable_group) OR (d.relationship_type == 'x-cpes-not-vulnerable' AND d._to IN @pattern_group)
+                FILTER d._is_latest == TRUE
                 RETURN [d.relationship_type, d.source_ref]
                 """
         vuln_matches = set()
@@ -730,10 +743,24 @@ RETURN KEEP(doc, KEYS(doc, true))
             FILTER doc.cpe IN @cpes
             RETURN doc.id
         )
-        FOR d IN nvd_cve_vertex_collection OPTIONS {indexHint: "vulmatch_cpe_grouping", forceIndexHint: true}
-        FILTER d.object_refs[*] IN software_ids
-        // FILTER d._is_latest == TRUE
-        RETURN [d._id, INTERSECTION(d.object_refs, software_ids)]
+        // Keep the array-index lookup separate from unindexed predicates.
+        // Older ArangoDB versions can otherwise re-evaluate the array expansion
+        // as a scalar IN check and drop every matching group.
+        LET candidates = (
+            FOR d IN nvd_cve_vertex_collection OPTIONS {indexHint: "vulmatch_cpe_grouping", forceIndexHint: true}
+            FILTER d.object_refs[*] IN software_ids
+            RETURN DISTINCT d.id
+        )
+        FOR d IN nvd_cve_vertex_collection OPTIONS {indexHint: "s2a_search", forceIndexHint: true}
+        FILTER d.id IN candidates AND d.type == "grouping"
+        FILTER d._is_latest == TRUE AND d.revoked != TRUE
+        // Membership comes from the current grouping. Current CVE links can
+        // still point at a previous physical version of the same STIX ID.
+        LET matched = INTERSECTION(d.object_refs, software_ids)
+        FILTER LENGTH(matched) > 0
+        FOR version IN nvd_cve_vertex_collection OPTIONS {indexHint: "s2a_search", forceIndexHint: true}
+        FILTER version.id == d.id
+        RETURN [version._id, version._is_latest ? matched : []]
         """
         grouping = dict(
             self.execute_query(
@@ -776,7 +803,7 @@ RETURN KEEP(doc, KEYS(doc, true))
             grouping_ids = vulnerable_groupings or not_vulnerable_groupings
         software_query = """
         FOR doc IN nvd_cve_vertex_collection
-        FILTER doc.id IN @grouping_ids
+        FILTER doc.id IN @grouping_ids AND doc._is_latest == TRUE AND doc.revoked != TRUE
         RETURN doc.object_refs
         """
         software_ids = self.execute_query(
@@ -841,9 +868,13 @@ RETURN KEEP(doc, KEYS(doc, true))
             """
         FOR doc IN nvd_cve_vertex_collection
         FILTER doc.id IN @grouping_ids
+        FILTER @historical OR (doc._is_latest == TRUE AND doc.revoked != TRUE)
         RETURN doc.object_refs
         """,
-            bind_vars=dict(grouping_ids=tuple(grouping_ids)),
+            bind_vars=dict(
+                grouping_ids=tuple(grouping_ids),
+                historical=bool(self.query.get("cve_version")),
+            ),
             aql_options=dict(cache=True),
             paginate=False,
         )
@@ -948,7 +979,7 @@ RETURN KEEP(d, KEYS(d, TRUE))
         matches = self.execute_query(
             """
             FOR doc IN nvd_cve_edge_collection
-            FILTER doc._to IN @matched_ids
+            FILTER doc._to IN @matched_ids AND doc._is_latest == TRUE
             #filters
             RETURN [doc.relationship_type, doc.source_ref, doc.target_ref, doc.id]
             """.replace(
