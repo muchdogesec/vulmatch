@@ -743,12 +743,21 @@ RETURN KEEP(doc, KEYS(doc, true))
             FILTER doc.cpe IN @cpes
             RETURN doc.id
         )
-        FOR d IN nvd_cve_vertex_collection OPTIONS {indexHint: "vulmatch_cpe_grouping", forceIndexHint: true}
-        FILTER d.type == "grouping" AND d.object_refs[*] IN software_ids
+        // Keep the array-index lookup separate from unindexed predicates.
+        // Older ArangoDB versions can otherwise re-evaluate the array expansion
+        // as a scalar IN check and drop every matching group.
+        LET candidates = (
+            FOR d IN nvd_cve_vertex_collection OPTIONS {indexHint: "vulmatch_cpe_grouping", forceIndexHint: true}
+            FILTER d.object_refs[*] IN software_ids
+            RETURN DISTINCT d.id
+        )
+        FOR d IN nvd_cve_vertex_collection OPTIONS {indexHint: "s2a_search", forceIndexHint: true}
+        FILTER d.id IN candidates AND d.type == "grouping"
         FILTER d._is_latest == TRUE AND d.revoked != TRUE
         // Membership comes from the current grouping. Current CVE links can
         // still point at a previous physical version of the same STIX ID.
         LET matched = INTERSECTION(d.object_refs, software_ids)
+        FILTER LENGTH(matched) > 0
         FOR version IN nvd_cve_vertex_collection OPTIONS {indexHint: "s2a_search", forceIndexHint: true}
         FILTER version.id == d.id
         RETURN [version._id, version._is_latest ? matched : []]
