@@ -1,4 +1,5 @@
 import logging
+import struct
 from django.db import models
 from acvep.tools.epss import EPSSManager
 import datetime
@@ -81,3 +82,36 @@ class EPSSScore(models.Model):
             "percentile": self.percentile,
             "date": self.date.strftime("%Y-%m-%d"),
         }
+
+
+class EPSSMonth(models.Model):
+    """One CVE's scores for a calendar month, packed without rounding."""
+
+    cve = models.CharField(max_length=20)
+    month = models.DateField(db_index=True)
+    payload = models.BinaryField()
+    # One-based calendar day followed by score and percentile as network doubles.
+    observation = struct.Struct(">Bdd")
+
+    class Meta:
+        app_label = ServerConfig.label
+        db_table = "server_epssmonth"
+        unique_together = (("cve", "month"),)
+
+    @classmethod
+    def history(cls, cve):
+        # Daily ingestion continues independently of historical reconciliation.
+        # A verified monthly observation supersedes the same day's daily row.
+        entries = {
+            row.date: row.dict()
+            for row in EPSSScore.objects.filter(cve=cve).order_by()
+        }
+        for row in cls.objects.filter(cve=cve):
+            for day, score, percentile in cls.observation.iter_unpack(row.payload):
+                date = row.month.replace(day=day)
+                entries[date] = {
+                    "date": date.isoformat(),
+                    "epss": score,
+                    "percentile": percentile,
+                }
+        return [entries[date] for date in sorted(entries, reverse=True)]
