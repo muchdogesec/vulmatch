@@ -733,10 +733,9 @@ class EPSSView(KevView):
             if obj['type'] != 'report' or 'epss' not in obj.get('labels', []):
                 continue
             cve_name = obj['external_references'][0]['external_id']
-            new_epss_data = models.EPSSScore.objects.filter(cve=cve_name)
-            if not new_epss_data.exists():
-                continue
-            obj['x_epss'] = [d.dict() for d in new_epss_data]
+            history = models.EPSSMonth.history(cve_name)
+            if history:
+                obj["x_epss"] = history
         return response
 
 
