@@ -99,8 +99,6 @@ idna==3.15
     #   yarl
 ijson==3.4.0.post0
     # via stix2arango
-importlib-metadata==8.7.0
-    # via python-arango
 inflection==0.5.1
     # via drf-spectacular
 jmespath==1.0.1
@@ -145,7 +143,7 @@ pypdl==1.5.7
     # via
     #   -r requirements.in
     #   arango-cve-processor
-python-arango==8.2.3
+python-arango==8.3.4
     # via
     #   arango-cve-processor
     #   dogesec-commons
@@ -237,8 +235,3 @@ wcwidth==0.2.14
     # via prompt-toolkit
 yarl==1.25.1
     # via aiohttp
-zipp==3.23.0
-    # via importlib-metadata
-
-# The following packages are considered to be unsafe in a requirements file:
-# setuptools
